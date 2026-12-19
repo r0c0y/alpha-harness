@@ -479,29 +479,37 @@ class BrainClient:
         Re-issues the request while the response carries ``Retry-After``, waiting what the
         server asks. Returns the first response *without* that header. ``patience`` is
         :meth:`request`'s, for the first send only: a job BRAIN has taken is seen through.
+
+        ``POLL_TIMEOUT`` bounds the whole job, retries included: one poll stuck in retry
+        backoff must not hold the caller (often a person's open page) for minutes past it.
         """
         deadline = time.monotonic() + POLL_TIMEOUT
         attempt = 0
 
-        while True:
-            response = await self.request_retrying(
-                "GET", path, patience=patience if attempt == 0 else None
-            )
-            attempt += 1
+        try:
+            async with asyncio.timeout_at(asyncio.get_running_loop().time() + POLL_TIMEOUT):
+                while True:
+                    response = await self.request_retrying(
+                        "GET", path, patience=patience if attempt == 0 else None
+                    )
+                    attempt += 1
 
-            if not response.pending:
-                return response
+                    if not response.pending:
+                        return response
 
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise BrainPollTimeout(
-                    f"{path} still pending after {attempt} polls; giving up. "
-                    "The job may still complete server-side."
-                )
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        break
 
-            delay = min(max(response.retry_after or 0.0, MIN_POLL_DELAY), remaining)
-            log.debug("brain.poll.waiting", path=path, attempt=attempt, delay=delay)
-            await asyncio.sleep(delay)
+                    delay = min(max(response.retry_after or 0.0, MIN_POLL_DELAY), remaining)
+                    log.debug("brain.poll.waiting", path=path, attempt=attempt, delay=delay)
+                    await asyncio.sleep(delay)
+        except TimeoutError:
+            pass
+        raise BrainPollTimeout(
+            f"{path} still pending after {attempt} polls; giving up. "
+            "The job may still complete server-side."
+        )
 
 
 def _decode(response: httpx2.Response) -> Any:

@@ -17,7 +17,7 @@ import json
 import re
 from collections import Counter
 from itertools import accumulate
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 import structlog
 from sqlalchemy import select
@@ -33,6 +33,7 @@ from ..brain.platform import (
 from ..brain.schemas import QUICK_MODE
 from ..db.models import SimulationRecord
 from ..db.sqlite import loads
+from .book import Book, Fit
 
 if TYPE_CHECKING:
     from ..db.sqlite import Database
@@ -196,8 +197,9 @@ async def submittable(
 
     Alphas already submitted are left out, so nobody submits the same idea twice. Best
     Sharpe first is also most overfit first, so the shortlist ignores it: only Alphas
-    that held up in the test years, ranked by :func:`stability_order`, each kept
-    unless it moves with a better-ranked pick.
+    that held up in the test years, ranked by what each adds to the submitted book
+    (:mod:`.book`: its tier, then its CAL gain), ties and Alphas without PnL yet in
+    :func:`stability_order`, each kept unless it moves with a better-ranked pick.
     """
     clauses = [f"NOT {SUBMITTED}"]
     params: list[Any] = []
@@ -246,6 +248,11 @@ async def submittable(
     order = stability_order(held) if shortlist else []
     wanted = [*order, *(str(r["alpha_id"]) for r in chosen)] if shortlist else []
     days = await alphas.daily_pnl(list(dict.fromkeys(wanted)))
+    book, fits, book_missing = await _submitted_book(alphas) if shortlist else (None, {}, [])
+    if book is not None:
+        unscored = {a: d for a, d in days.items() if a not in fits}
+        fits.update(await asyncio.to_thread(lambda: {a: book.fit(d) for a, d in unscored.items()}))
+        order = sorted(order, key=lambda a: _book_rank(fits.get(a)))
     picks = await asyncio.to_thread(
         independent,
         order,
@@ -290,6 +297,7 @@ async def submittable(
             "checks": checks_of(row.get("checks")),
             "pnl": series.get(alpha_id, []),
             "brainUrl": f"{PLATFORM_ALPHA_URL}{alpha_id}",
+            "book": _book_figures(fits.get(alpha_id)),
         }
 
     return {
@@ -310,8 +318,63 @@ async def submittable(
         "heldOutFailed": len(validated) - len(held),
         "unvalidated": len(ready) - len(validated),
         "correlatedPruned": walked - len(picks),
-        "pnlMissing": [a for a in order if a not in days],
+        # With a book to score against, the listed Alphas' PnL too: each passed every check, so few.
+        "pnlMissing": [
+            *(a for a in order if a not in days),
+            *book_missing,
+            *(
+                str(r["alpha_id"])
+                for r in chosen
+                if book is not None and str(r["alpha_id"]) not in days
+            ),
+        ],
     }
+
+
+_TIER_RANK = {"full": 0, "reserve": 1, "reserve2": 2, None: 3}
+
+
+def _book_rank(fit: Fit | None) -> tuple[int, float]:
+    """Shortlist order: best tier first, then the larger CAL gain; unscored Alphas keep their
+    stability order behind every scored one."""
+    return (4, 0.0) if fit is None else (_TIER_RANK[fit.tier], -fit.cal_gain)
+
+
+def _book_figures(fit: Fit | None) -> dict[str, Any] | None:
+    if fit is None:
+        return None
+    return {
+        "calGain": round(fit.cal_gain, 4),
+        "mergedGain": round(fit.merged_gain, 4),
+        "maxCorrelation": None if fit.max_corr is None else round(fit.max_corr, 4),
+        "correlatedWith": fit.max_corr_with,
+        "tier": fit.tier,
+    }
+
+
+class _BookCache:
+    """The submitted book and the candidates already scored against it. Rebuilt only when the
+    submitted Alphas or their stored PnL change: the Submittable screen polls every few seconds."""
+
+    key: tuple[tuple[str, int], ...] | None = None
+    book: Book | None = None
+    fits: ClassVar[dict[str, Fit]] = {}
+
+
+async def _submitted_book(alphas: AlphaVault) -> tuple[Book | None, dict[str, Fit], list[str]]:
+    """Every submitted Alpha with stored daily PnL as a :class:`~.book.Book`, the fits already
+    computed against it, and the submitted Alphas whose PnL is still to download."""
+    rows = await alphas.catalog.query(
+        f"SELECT a.alpha_id, count(p.date) AS days FROM alpha a "  # noqa: S608
+        f"LEFT JOIN alpha_pnl p ON p.alpha_id = a.alpha_id WHERE {SUBMITTED} GROUP BY a.alpha_id"
+    )
+    stored = tuple(sorted((str(r["alpha_id"]), int(r["days"])) for r in rows if r["days"]))
+    missing = [str(r["alpha_id"]) for r in rows if not r["days"]]
+    if stored != _BookCache.key:
+        members = await alphas.daily_pnl([a for a, _ in stored])
+        _BookCache.book = await asyncio.to_thread(Book, members) if members else None
+        _BookCache.key, _BookCache.fits = stored, {}
+    return _BookCache.book, _BookCache.fits, missing
 
 
 async def _labs_for(db: Database, alpha_ids: list[str]) -> dict[str, str]:

@@ -62,6 +62,16 @@ class AlphaSettings(Out):
     truncation: float | None
 
 
+class BookFit(Out):
+    """What an Alpha adds to the submitted book (see ``vault/book.py``)."""
+
+    cal_gain: float
+    merged_gain: float
+    max_correlation: float | None
+    correlated_with: str | None
+    tier: Literal["full", "reserve", "reserve2"] | None
+
+
 class SubmittableAlpha(Out):
     alpha_id: str
     expression: str | None
@@ -79,6 +89,7 @@ class SubmittableAlpha(Out):
     checks: list[dict[str, Any]]
     pnl: list[float]
     brain_url: str
+    book: BookFit | None = None
 
 
 class SubmittableMarket(Out):

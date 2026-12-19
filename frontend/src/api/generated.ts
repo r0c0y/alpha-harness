@@ -3138,6 +3138,22 @@ export interface components {
             /** Sharpe */
             sharpe: number | null;
         };
+        /**
+         * BookFit
+         * @description What an Alpha adds to the submitted book (see ``vault/book.py``).
+         */
+        BookFit: {
+            /** Calgain */
+            calGain: number;
+            /** Correlatedwith */
+            correlatedWith: string | null;
+            /** Maxcorrelation */
+            maxCorrelation: number | null;
+            /** Mergedgain */
+            mergedGain: number;
+            /** Tier */
+            tier: ("full" | "reserve" | "reserve2") | null;
+        };
         /** BrainCookie */
         BrainCookie: {
             /** Domain */
@@ -5869,6 +5885,7 @@ export interface components {
         SubmittableAlpha: {
             /** Alphaid */
             alphaId: string;
+            book?: components["schemas"]["BookFit"] | null;
             /** Brainurl */
             brainUrl: string;
             /** Checks */

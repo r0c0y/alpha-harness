@@ -293,6 +293,7 @@ function Card({
           />
         </div>
       )}
+      {a.book && <BookLine book={a.book} />}
       {a.pnl.length > 1 && (
         <div className="rounded-md border border-hairline bg-surface-2 p-2">
           <Sparkline values={a.pnl} label={`Cumulative PnL of ${a.alphaId}`} />
@@ -315,6 +316,47 @@ function Card({
         </Button>
       </div>
     </article>
+  )
+}
+
+const TIER_LABEL = { full: 'Full', reserve: 'Reserve', reserve2: 'Reserve 2' } as const
+
+/** What this Alpha adds to the submitted book: the same figures and tiers as the research pipeline. */
+function BookLine({ book: b }: { book: NonNullable<SubmittableAlpha['book']> }) {
+  return (
+    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+      <Metric
+        boxed
+        size="sm"
+        label="Book CAL gain"
+        hint="long-only max-Sharpe mix"
+        value={fmt.ratio(b.calGain, 3)}
+        tone={b.calGain >= 0.05 ? 'profit' : b.calGain > 0 ? 'neutral' : 'loss'}
+      />
+      <Metric
+        boxed
+        size="sm"
+        label="Merged gain"
+        hint="equal-dollar book"
+        value={fmt.ratio(b.mergedGain, 3)}
+        tone={b.mergedGain > 0 ? 'profit' : 'loss'}
+      />
+      <Metric
+        boxed
+        size="sm"
+        label="Max correlation"
+        {...(b.correlatedWith ? { hint: `with ${b.correlatedWith}` } : {})}
+        value={fmt.ratio(b.maxCorrelation)}
+        tone={!isNum(b.maxCorrelation) || b.maxCorrelation <= 0.25 ? 'neutral' : 'warn'}
+      />
+      <Metric
+        boxed
+        size="sm"
+        label="Book tier"
+        value={b.tier ? TIER_LABEL[b.tier] : 'None'}
+        tone={b.tier === 'full' ? 'profit' : b.tier ? 'neutral' : 'muted'}
+      />
+    </div>
   )
 }
 

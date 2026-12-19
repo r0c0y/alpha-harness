@@ -559,6 +559,8 @@ class BatchEngine:
         for batch in batches:
             if self._daily_limit_hit or self._session_lost or not self._may_send():
                 break
+            if self._in_flight_now >= self.sending_slots():
+                break  # a cap learned part way through this round: the rest would only bounce
             if await self._submit(batch):
                 submitted += 1
 

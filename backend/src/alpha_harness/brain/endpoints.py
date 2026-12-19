@@ -79,6 +79,9 @@ def _union(held: Any, other: Any) -> Any:
     return other if held is None else held
 
 
+LIST_READ_TIMEOUT = 90.0  # seconds for one page of the alpha listing
+
+
 class BrainEndpoints:
     """The BRAIN API, typed."""
 
@@ -260,8 +263,14 @@ class BrainEndpoints:
         return r.body if isinstance(r.body, dict) else {}
 
     async def list_alphas(self, query: AlphaQuery) -> dict[str, Any]:
-        """One page of your alphas, with the total match count."""
-        r = await self.client.request("GET", query.path(), version=V_ALPHA_LIST)
+        """One page of your alphas, with the total match count.
+
+        Retried, with a longer read: BRAIN can take over 30 s on a filtered page of a large
+        account, and one lost page used to end the whole import part way.
+        """
+        r = await self.client.request_retrying(
+            "GET", query.path(), version=V_ALPHA_LIST, read_timeout=LIST_READ_TIMEOUT
+        )
         body = r.body if isinstance(r.body, dict) else {}
         return {
             "count": int(body.get("count") or 0),

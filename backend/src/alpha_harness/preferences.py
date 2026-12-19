@@ -7,7 +7,8 @@ so a reinstall or another browser still finds them.
 
 from typing import TYPE_CHECKING, Annotated, Literal
 
-from pydantic import BaseModel, Field
+import structlog
+from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import select
 
 from . import updates
@@ -18,6 +19,8 @@ from .schemas import Out
 if TYPE_CHECKING:
     from .db.sqlite import Database
     from .state import AppState
+
+log = structlog.get_logger(__name__)
 
 
 class Preferences(Out):
@@ -39,10 +42,18 @@ class Preferences(Out):
 
 
 async def load(db: Database) -> Preferences:
-    """Every choice, defaults filled in. Rows a newer build wrote are ignored."""
+    """Every choice, defaults filled in. Rows a newer build wrote are ignored, and so is a
+    stored value this build refuses (say a bound narrowed since): it falls back to its
+    default rather than stopping the app from starting."""
     async with db.session() as session:
         rows = await session.scalars(select(Preference))
-        return Preferences.model_validate({row.key: row.value for row in rows})
+        stored = {row.key: row.value for row in rows}
+    try:
+        return Preferences.model_validate(stored)
+    except ValidationError as exc:
+        refused = {str(e["loc"][0]) for e in exc.errors() if e["loc"]}
+        log.warning("preferences.refused_values_ignored", keys=sorted(refused))
+        return Preferences.model_validate({k: v for k, v in stored.items() if k not in refused})
 
 
 async def save(db: Database, preferences: Preferences) -> None:
@@ -150,12 +161,20 @@ if __name__ == "__main__":
             after = await kept(db, BREAKER, BreakerReshapes)
             other = await kept(db, SUPER_LAB, SuperLabRecipes)
             settings = await load(db)
+            async with db.session() as session:
+                session.add(Preference(key="default_cores", value=-1))
+                session.add(Preference(key="auto_tag_name", value="kept"))
+            survived = await load(db)
             await db.dispose()
         return {
             "nothing until first saved": before is None,
             "read back as saved, a blank name included": after == mine,
             "one lab's row is not another's": other is None,
             "never read as a Settings choice": settings == Preferences(),
+            "a refused stored value falls back, the rest kept": (
+                survived.default_cores == Preferences().default_cores
+                and survived.auto_tag_name == "kept"
+            ),
         }
 
     checks = {

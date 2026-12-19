@@ -297,9 +297,11 @@ def ask_points(
 ) -> tuple[list[tuple[Any, dict[str, Any], SimulationRequest]], str | None]:
     """Ask for ``want`` new simulations. Runs off the event loop.
 
-    A point this task already scored is answered with its score, one that failed is told as
-    failed, and a repeat, or a point its lab cannot write, is pruned; each time another
-    point is asked, so quota is only spent on Alphas the task has not seen. So is a point
+    A point this task already simulated, a repeat within this batch, or a point its lab
+    cannot write is pruned, and another point is asked, so quota is only spent on Alphas
+    the task has not seen. A repeat is never told its known score again: each copy would
+    count as one more observation at that point, pulling the sampler back onto it until a
+    small search space ends the task early with budget left. So is a point
     repeating a setting BRAIN ``refused`` in its market earlier in the task: Optuna cannot drop
     a choice from a running study, so the refusal is honoured here instead.
 
@@ -338,13 +340,7 @@ def ask_points(
             continue
         key = None if request is None or wire is None else search.identity_of(request.regular, wire)
         if request is None or key is None or key in keys or key in seen:
-            known = None if key is None else seen.get(key)
-            if known is False:
-                study.tell(trial, state=OptunaState.FAIL)
-            elif isinstance(known, float):
-                study.tell(trial, known)
-            else:
-                study.tell(trial, state=OptunaState.PRUNED)
+            study.tell(trial, state=OptunaState.PRUNED)
             continue
         keys.add(key)
         picked.append((trial, params, request))

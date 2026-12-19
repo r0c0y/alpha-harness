@@ -83,6 +83,11 @@ ABANDON_AT_ONCE = 8
 
 CONCURRENT_LIMIT = "CONCURRENT_SIMULATION_LIMIT_EXCEEDED"
 BUSY_WAIT_SECONDS, BUSY_WAIT_MAX = 30.0, 300.0
+# BRAIN caps how many simulations an account runs at once (3 on a non-consultant account,
+# 2026-11), below SIMULATION_SLOTS. A refusal while some of ours are running teaches that
+# cap; every SLOT_PROBE_SECONDS one more is tried, so a raised cap or a finished script
+# elsewhere gives the room back.
+SLOT_PROBE_SECONDS = 900.0
 
 
 def _settings_of(payload: Any) -> dict[str, Any]:
@@ -117,6 +122,9 @@ class BatchEngine:
         self._limit_resets_at: float | None = None
         self._busy_until = 0.0
         self._busy_refusals = 0
+        self.learned_slots: int | None = None
+        self._learned_at = 0.0
+        self._in_flight_now = 0
         self._enqueue_lock = asyncio.Lock()
         self._expansion: asyncio.Task[None] | None = None
         self._child_results: dict[str, tuple[dict[str, Any], Outcome]] = {}
@@ -406,11 +414,12 @@ class BatchEngine:
         link = self.endpoints.client.connection
         per_minute = (recent or 0) / (RATE_WINDOW.total_seconds() / 60)
         waiting = sum(queued.values())
+        slots = self.sending_slots()
         return {
-            "slots": self.slots,
+            "slots": slots,
             "maxBatch": self.max_batch,
             "slotsUsed": used,
-            "slotsFree": max(0, self.slots - used),
+            "slotsFree": max(0, slots - used),
             "queued": queued,
             "queuedTotal": sum(queued.values()),
             "inFlight": in_flight,
@@ -486,7 +495,8 @@ class BatchEngine:
 
         async with self.db.session() as session:
             in_flight = await self._in_flight_by_task(session)
-            free = self.slots - sum(in_flight.values())
+            self._in_flight_now = sum(in_flight.values())
+            free = self.sending_slots() - self._in_flight_now
             if free <= 0:
                 return 0
 
@@ -600,6 +610,7 @@ class BatchEngine:
         try:
             await self.tracker.submit(request, item.record_id)
             self._sent()
+            self._in_flight_now += 1
             return True
         except SubmissionFailed as exc:
             if isinstance(exc.cause, BrainDailyLimitReached):
@@ -737,6 +748,7 @@ class BatchEngine:
 
         self.tracker.watch(platform_id, response.retry_after)
         self._sent()
+        self._in_flight_now += 1
         log.info(
             "engine.batch_running",
             parent=parent_id,
@@ -870,7 +882,27 @@ class BatchEngine:
         busy with simulations started elsewhere. In-flight ones are polled either way."""
         return self.endpoints.client.connection.open and time.time() >= self._busy_until
 
+    def sending_slots(self) -> int:
+        """How many may be out at once: :attr:`slots`, or less once BRAIN showed its cap."""
+        if self.learned_slots is not None and (
+            time.monotonic() - self._learned_at >= SLOT_PROBE_SECONDS
+        ):
+            self.learned_slots += 1
+            self._learned_at = time.monotonic()
+            if self.learned_slots >= self.slots:
+                self.learned_slots = None
+                log.info("engine.slot_cap_cleared", slots=self.slots)
+        return self.slots if self.learned_slots is None else min(self.slots, self.learned_slots)
+
     def _on_busy_elsewhere(self) -> None:
+        if self._in_flight_now > 0:
+            # Refused while ours are running: that many is the account's cap right now. No
+            # wait is needed; the next send goes when one of them comes back.
+            if self.learned_slots != self._in_flight_now:
+                log.info("engine.slot_cap_learned", slots=self._in_flight_now)
+            self.learned_slots = self._in_flight_now
+            self._learned_at = time.monotonic()
+            return
         self._busy_refusals += 1
         wait = min(BUSY_WAIT_SECONDS * 2 ** (self._busy_refusals - 1), BUSY_WAIT_MAX)
         self._busy_until = time.time() + wait

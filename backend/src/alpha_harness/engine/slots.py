@@ -612,7 +612,7 @@ class BatchEngine:
         try:
             await self.tracker.submit(request, item.record_id)
             self._sent()
-            self._in_flight_now += 1
+            self._in_flight_now += item.key.cost  # slot-cost units, as _in_flight_by_task counts
             return True
         except SubmissionFailed as exc:
             if isinstance(exc.cause, BrainDailyLimitReached):
@@ -750,7 +750,7 @@ class BatchEngine:
 
         self.tracker.watch(platform_id, response.retry_after)
         self._sent()
-        self._in_flight_now += 1
+        self._in_flight_now += batch.key.cost
         log.info(
             "engine.batch_running",
             parent=parent_id,

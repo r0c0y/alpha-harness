@@ -252,6 +252,12 @@ class AppState:
     async def _sign_in_from_environment(self) -> None:
         """Startup could not reuse the saved session and the login is in the environment:
         sign in once, through the same guarded path a 401 takes."""
+        if not await self.auth.can_sign_in_silently():
+            log.warning(
+                "auth.environment_sign_in_off",
+                reason="a refused login or Sign out; sign in once in the app to turn it back on",
+            )
+            return
         if await self.renew_session(expiring=True):
             await self.first_sync()
 

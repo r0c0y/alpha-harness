@@ -131,10 +131,13 @@ class AuthService:
 
     async def can_sign_in_silently(self) -> bool:
         """Whether there is a stored login the app may use by itself."""
-        if self.from_environment:
-            return not self._env_silenced
         async with self.db.session() as session:
             credential = await _current_credential(session)
+            if self.from_environment:
+                # The stored mark too, so a refused login or Sign out holds across restarts:
+                # retrying a wrong password at every start would spend BRAIN's lockout budget.
+                off = credential is not None and credential.silent_off_at is not None
+                return not (self._env_silenced or off)
             return credential is not None and credential.silent_off_at is None
 
     async def _silence(self) -> None:
@@ -187,8 +190,8 @@ class AuthService:
             if info is None or not info.authenticated:
                 info = await self.auth.login(email, password)
             self._session = info
-            if info.inquiry and supplied:
-                self._unverified = (email, password)
+            if info.inquiry and (supplied or self.from_environment):
+                self._unverified = (email, password)  # in memory only; env mode stores no password
             elif info.refused and not supplied:
                 await self._silence()
             if info.authenticated:

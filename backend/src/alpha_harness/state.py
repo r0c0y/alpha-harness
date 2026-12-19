@@ -152,6 +152,8 @@ class AppState:
             log.warning("startup.sync_reset_failed", exc_info=True)
         if self.auth.session.authenticated:
             spawn(self.first_sync(), name="catalog-first-sync")
+        elif self.auth.from_environment:
+            spawn(self._sign_in_from_environment(), name="environment-sign-in")
 
         try:
             await self._recapture()
@@ -246,6 +248,12 @@ class AppState:
                 self.engine.configure_from_permissions(info.permissions)
                 await self.hub.broadcast(TOPIC_SESSION, info.to_dict())
                 spawn(self.first_sync(), name="catalog-first-sync")
+
+    async def _sign_in_from_environment(self) -> None:
+        """Startup could not reuse the saved session and the login is in the environment:
+        sign in once, through the same guarded path a 401 takes."""
+        if await self.renew_session(expiring=True):
+            await self.first_sync()
 
     async def first_sync(self) -> None:
         """After a sign-in or a restored session, download an empty catalog by itself, the

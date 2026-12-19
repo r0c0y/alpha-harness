@@ -1,8 +1,10 @@
 """Where the app keeps its files, and the addresses it answers to.
 
-**No BRAIN credentials here.** They are typed into the sign-in screen and sealed in the
-local vault, and nothing reads them from the environment: seeding them from a file would
-let a checked-out repository sign in as its owner.
+**BRAIN credentials** are typed into the sign-in screen and sealed in the local vault. The
+one exception is an explicit opt-in: with ``ALPHA_HARNESS_CREDENTIALS=env`` the app signs in
+with ``BRAIN_EMAIL`` and ``BRAIN_PASSWORD`` from its own environment and never writes the
+password anywhere. Without that variable nothing is read from the environment, so a
+checked-out repository cannot sign in as its owner by accident.
 """
 
 import os
@@ -10,6 +12,17 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ALLOWED_ORIGINS = frozenset({"http://localhost:5173", "http://127.0.0.1:5173"})
+
+CREDENTIALS_VARIABLE = "ALPHA_HARNESS_CREDENTIALS"
+
+
+def environment_credential() -> tuple[str, str] | None:
+    """``(email, password)`` from the environment, only when ``ALPHA_HARNESS_CREDENTIALS=env``."""
+    if os.environ.get(CREDENTIALS_VARIABLE, "").strip().lower() != "env":
+        return None
+    email = os.environ.get("BRAIN_EMAIL", "").strip()
+    password = os.environ.get("BRAIN_PASSWORD", "")
+    return (email, password) if email and password else None
 
 
 DATA_DIR = Path.home().joinpath(".alpha-harness").resolve()

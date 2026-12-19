@@ -18,6 +18,7 @@ from sqlalchemy import select
 from .brain.auth import Authenticator, SessionInfo
 from .brain.endpoints import SIMULATION_TYPES
 from .brain.errors import BrainError
+from .config import environment_credential
 from .db.models import BrainSessionRow, Credential, MetadataCache, utcnow
 from .sealing import SealError
 
@@ -29,6 +30,7 @@ if TYPE_CHECKING:
 log = structlog.get_logger(__name__)
 
 PASSWORD_CONTEXT = "brain-password"  # noqa: S105 - sealing label, not a secret
+NO_PASSWORD = b""  # a login from the environment: the row exists, the password is not kept
 COOKIE_CONTEXT = "brain-cookies"
 
 
@@ -56,6 +58,12 @@ class AuthService:
         self._user_profile: dict[str, Any] | None = None
         self._lock = asyncio.Lock()
         self._unverified: tuple[str, str] | None = None
+        self._env_silenced = False
+
+    @property
+    def from_environment(self) -> bool:
+        """Whether the login comes from the environment (``ALPHA_HARNESS_CREDENTIALS=env``)."""
+        return environment_credential() is not None
 
     @property
     def session(self) -> SessionInfo:
@@ -83,7 +91,17 @@ class AuthService:
             return {}
 
     async def store_credential(self, email: str, password: str) -> None:
-        """Save (or replace) the BRAIN login, sealed at rest."""
+        """Save (or replace) the BRAIN login, sealed at rest.
+
+        With the login from the environment only the email row is kept, for the cookie jar
+        to hang on; the password is never written.
+        """
+        if self.from_environment:
+            async with self.db.session() as session:
+                existing = await session.scalar(select(Credential).where(Credential.email == email))
+                if existing is None:
+                    session.add(Credential(email=email, password_sealed=NO_PASSWORD))
+            return
         sealed = self.sealer.seal(password, context=PASSWORD_CONTEXT)
         async with self.db.session() as session:
             existing = await session.scalar(select(Credential).where(Credential.email == email))
@@ -94,27 +112,34 @@ class AuthService:
         log.info("credential.stored", email=_mask(email))
 
     async def get_credential(self) -> tuple[str, str] | None:
-        """Return the stored ``(email, password)``, unsealed."""
+        """Return the stored ``(email, password)``, unsealed, or the environment's."""
+        if (env := environment_credential()) is not None:
+            return env
         async with self.db.session() as session:
             credential = await _current_credential(session)
-            if credential is None:
+            if credential is None or credential.password_sealed == NO_PASSWORD:
                 return None
             password = self.sealer.open(credential.password_sealed, context=PASSWORD_CONTEXT)
             return credential.email, password
 
     async def stored_email(self) -> str | None:
+        if (env := environment_credential()) is not None:
+            return env[0]
         async with self.db.session() as session:
             credential = await _current_credential(session)
             return credential.email if credential else None
 
     async def can_sign_in_silently(self) -> bool:
         """Whether there is a stored login the app may use by itself."""
+        if self.from_environment:
+            return not self._env_silenced
         async with self.db.session() as session:
             credential = await _current_credential(session)
             return credential is not None and credential.silent_off_at is None
 
     async def _silence(self) -> None:
         """Stop signing in with the stored login by itself, until the person signs in."""
+        self._env_silenced = True
         async with self.db.session() as session:
             credential = await _current_credential(session)
             if credential is not None:
@@ -168,7 +193,7 @@ class AuthService:
                 await self._silence()
             if info.authenticated:
                 self._unverified = None
-                if supplied:
+                if supplied or self.from_environment:
                     await self.store_credential(email, password)
                 await self._touch_last_login(email)
                 await self._save_cookies()
@@ -282,6 +307,7 @@ class AuthService:
                 await session.delete(row)
 
     async def _touch_last_login(self, email: str) -> None:
+        self._env_silenced = False
         async with self.db.session() as session:
             credential = await session.scalar(select(Credential).where(Credential.email == email))
             if credential is not None:

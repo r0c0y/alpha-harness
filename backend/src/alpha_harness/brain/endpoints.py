@@ -13,7 +13,12 @@ from typing import TYPE_CHECKING, Any
 import structlog
 
 from .altcha import Challenge
-from .errors import BrainError, BrainServiceUnavailable, BrainVerificationRequired
+from .errors import (
+    BrainError,
+    BrainServerError,
+    BrainServiceUnavailable,
+    BrainVerificationRequired,
+)
 from .platform import ALL_FIELDS_CEILING, ALL_FIELDS_PAGE
 from .schemas import (
     BULK_FIELDS,
@@ -179,9 +184,15 @@ class BrainEndpoints:
         else:
             body = payload.to_wire()
         r = await self.client.request("POST", "/simulations", json_body=body)
-        if r.status != 201:
-            raise BrainServiceUnavailable(f"POST /simulations answered {r.status}", status=r.status)
-        return r
+        if r.status == 201 or (200 <= r.status < 300 and r.location):
+            return r
+        if 200 <= r.status < 300:
+            # Accepted, but without the handle: BRAIN may be running it, so it is matched
+            # against the account's alphas later, never sent (and paid for) a second time.
+            raise BrainServerError(
+                f"POST /simulations answered {r.status} without a Location", status=r.status
+            )
+        raise BrainServiceUnavailable(f"POST /simulations answered {r.status}", status=r.status)
 
     async def read_simulation(self, simulation_id: str) -> BrainResponse:
         """One raw status read, errors included: the tracker decides what each one means."""

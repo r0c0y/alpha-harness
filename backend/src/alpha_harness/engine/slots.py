@@ -188,8 +188,12 @@ class BatchEngine:
         requests: list[SimulationRequest],
         *,
         task: str,
+        as_sent: bool = False,
     ) -> dict[str, Any]:
         """Accept work. Returns what was queued and what was skipped as a duplicate.
+
+        ``as_sent`` runs each request exactly as given, never switched to Quick mode: a script
+        that reads BRAIN's submission checks back must get them.
 
         Duplicates are checked before anything is sent: re-running an identical alpha
         spends daily quota on an alpha that already exists. ``outcomes`` carries one entry
@@ -199,7 +203,7 @@ class BatchEngine:
         queued: list[int] = []
         skipped: list[dict[str, Any]] = []
         outcomes: list[dict[str, Any]] = []
-        moded = [self._moded(request) for request in requests]
+        moded = [request if as_sent else self._moded(request) for request in requests]
 
         async with self._enqueue_lock, self.db.session() as session:
             hashes = [request_hash(request) for request in moded]

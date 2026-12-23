@@ -1,21 +1,73 @@
 """Simulations and their resulting alphas."""
 
-from fastapi import APIRouter, HTTPException
+from typing import Annotated
+
+from fastapi import APIRouter, HTTPException, Query
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 
-from ..db.models import Study, StudyStatus
+from ..brain.schemas import SimulationRequest
+from ..db.models import SimulationRecord, Study, StudyStatus
 from ..engine.lifecycle import serialise
+from ..engine.slots import MANUAL_TASK
 from ..labs import scheduler
 from ..labs.params import TASK_SAMPLERS
 from ..schemas import (
     CancelResult,
     DropResult,
     EngineStatus,
+    Out,
     SimulationRow,
 )
 from .deps import State
 
 router = APIRouter(prefix="/api", tags=["simulations"])
+
+SCRIPT_BATCH = 500
+
+
+class ScriptSimulations(BaseModel):
+    requests: list[SimulationRequest] = Field(min_length=1, max_length=SCRIPT_BATCH)
+
+
+class QueuedOutcome(Out):
+    index: int
+    record_id: int
+    status: str
+    alpha_id: str | None
+
+
+class QueuedSimulations(Out):
+    queued: list[int]
+    outcomes: list[QueuedOutcome]
+
+
+@router.post("/simulations", status_code=201)
+async def queue_simulations(body: ScriptSimulations, state: State) -> QueuedSimulations:
+    """Queue simulations a script sends (the research pipeline in ~/worldquant), so one engine
+    runs everything in one queue: under the manual task, exactly as sent (never Quick mode).
+
+    One outcome per request, in order. ``recordId`` follows it through
+    ``GET /api/simulations/records``; an identical Alpha simulated before comes back at once as
+    ``SKIPPED`` with its ``alphaId``, spending nothing.
+    """
+    found = await state.engine.enqueue(body.requests, task=MANUAL_TASK, as_sent=True)
+    return QueuedSimulations.model_validate(found)
+
+
+@router.get("/simulations/records")
+async def records(
+    state: State, ids: Annotated[list[int], Query(min_length=1, max_length=SCRIPT_BATCH)]
+) -> list[SimulationRow]:
+    """These simulation records as they stand now, in the order asked; unknown ids left out."""
+    async with state.db.session() as session:
+        rows = {
+            r.id: r
+            for r in await session.scalars(
+                select(SimulationRecord).where(SimulationRecord.id.in_(ids))
+            )
+        }
+        return [SimulationRow.model_validate(serialise(rows[i])) for i in ids if i in rows]
 
 
 @router.get("/simulations/engine")

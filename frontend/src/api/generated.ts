@@ -1855,6 +1855,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/simulations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Queue Simulations
+         * @description Queue simulations a script sends (the research pipeline in ~/worldquant), so one engine
+         *     runs everything in one queue: under the manual task, exactly as sent (never Quick mode).
+         *
+         *     One outcome per request, in order. ``recordId`` follows it through
+         *     ``GET /api/simulations/records``; an identical Alpha simulated before comes back at once as
+         *     ``SKIPPED`` with its ``alphaId``, spending nothing.
+         */
+        post: operations["queue_simulations_api_simulations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/simulations/active": {
         parameters: {
             query?: never;
@@ -1913,6 +1938,26 @@ export interface paths {
          *     simulations wait for it to run again; nothing queued was sent, so nothing was spent.
          */
         delete: operations["drop_queue_api_simulations_queue_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/simulations/records": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Records
+         * @description These simulation records as they stand now, in the order asked; unknown ids left out.
+         */
+        get: operations["records_api_simulations_records_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -5207,6 +5252,24 @@ export interface components {
             /** Submitted */
             submitted: number;
         };
+        /** QueuedOutcome */
+        QueuedOutcome: {
+            /** Alphaid */
+            alphaId: string | null;
+            /** Index */
+            index: number;
+            /** Recordid */
+            recordId: number;
+            /** Status */
+            status: string;
+        };
+        /** QueuedSimulations */
+        QueuedSimulations: {
+            /** Outcomes */
+            outcomes: components["schemas"]["QueuedOutcome"][];
+            /** Queued */
+            queued: number[];
+        };
         /** Quitting */
         Quitting: {
             /** Stopping */
@@ -5538,6 +5601,11 @@ export interface components {
              */
             thread_id?: number | null;
         };
+        /** ScriptSimulations */
+        ScriptSimulations: {
+            /** Requests */
+            requests: components["schemas"]["SimulationRequest"][];
+        };
         /** SearchRequest */
         SearchRequest: {
             /**
@@ -5730,6 +5798,26 @@ export interface components {
          */
         SimStatus: "QUEUED" | "PENDING" | "RUNNING" | "COMPLETE" | "WARNING" | "ERROR" | "FAILED" | "CANCELLED" | "TIMEOUT" | "ORPHANED" | "REJECTED" | "SKIPPED";
         /**
+         * SimulationRequest
+         * @description The body of ``POST /simulations``.
+         *
+         *     Note the asymmetry with :class:`Alpha`: on submission the expression key is a bare
+         *     string; on retrieval the same key expands into an object.
+         */
+        SimulationRequest: {
+            /** Combo */
+            combo?: string | null;
+            /** Regular */
+            regular?: string | null;
+            /** Selection */
+            selection?: string | null;
+            settings: components["schemas"]["SimulationSettings"];
+            /** @default REGULAR */
+            type: components["schemas"]["SimulationType"];
+        } & {
+            [key: string]: unknown;
+        };
+        /**
          * SimulationRow
          * @description One simulation record. A multi-simulation parent holds one of the 8 slots.
          */
@@ -5782,6 +5870,93 @@ export interface components {
             /** Universe */
             universe: string | null;
         };
+        /**
+         * SimulationSettings
+         * @description The settings block of a simulation request.
+         *
+         *     Only ``instrument_type``/``region``/``universe``/``delay`` are universally required;
+         *     the rest carry platform defaults. Validate combinations against
+         *     ``OPTIONS /simulations`` rather than trusting these types.
+         */
+        SimulationSettings: {
+            /** Componentactivation */
+            componentActivation?: string | null;
+            /**
+             * Decay
+             * @default 0
+             */
+            decay: number;
+            /** Delay */
+            delay: number;
+            /**
+             * Instrumenttype
+             * @default EQUITY
+             */
+            instrumentType: string;
+            /**
+             * Language
+             * @default FASTEXPR
+             */
+            language: string;
+            /** Maxposition */
+            maxPosition?: string | null;
+            /** Maxtrade */
+            maxTrade?: string | null;
+            /**
+             * Nanhandling
+             * @default ON
+             */
+            nanHandling: string;
+            /**
+             * Neutralization
+             * @default NONE
+             */
+            neutralization: string;
+            /**
+             * Pasteurization
+             * @default ON
+             */
+            pasteurization: string;
+            /** Region */
+            region: string;
+            /** Selectionhandling */
+            selectionHandling?: string | null;
+            /** Selectionlimit */
+            selectionLimit?: number | null;
+            /** Simulationmode */
+            simulationMode?: string | null;
+            /** Testperiod */
+            testPeriod?: string | null;
+            /**
+             * Truncation
+             * @default 0.08
+             */
+            truncation: number;
+            /**
+             * Unithandling
+             * @default VERIFY
+             */
+            unitHandling: string;
+            /** Universe */
+            universe: string;
+            /**
+             * Visualization
+             * @default false
+             */
+            visualization: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * SimulationType
+         * @description What a simulation is, and what the Alphas it makes are.
+         *
+         *     ``REGION_AGNOSTIC`` is a request type only; it produces one ``RA_PARENT`` Alpha holding
+         *     up to four ``RA_CHILD`` Alphas, one per region. Measured live: the simulation answers
+         *     with the parent's id, and the parent carries ``children``.
+         * @enum {string}
+         */
+        SimulationType: "REGULAR" | "SUPER" | "REGION_AGNOSTIC" | "RA_PARENT" | "RA_CHILD";
         /** SourceSettings */
         SourceSettings: {
             /** Decay */
@@ -9533,6 +9708,39 @@ export interface operations {
             };
         };
     };
+    queue_simulations_api_simulations_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScriptSimulations"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QueuedSimulations"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     active_api_simulations_active_get: {
         parameters: {
             query?: never;
@@ -9591,6 +9799,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DropResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    records_api_simulations_records_get: {
+        parameters: {
+            query: {
+                ids: number[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SimulationRow"][];
                 };
             };
             /** @description Validation Error */

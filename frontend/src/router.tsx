@@ -173,6 +173,12 @@ const portfolio = createRoute({
   component: lazyRouteComponent(() => import('@/screens/portfolio'), 'PortfolioScreen'),
 })
 
+const progress = createRoute({
+  getParentRoute: () => root,
+  path: '/progress',
+  component: lazyRouteComponent(() => import('@/screens/progress'), 'ProgressScreen'),
+})
+
 const alpha = createRoute({
   getParentRoute: () => root,
   path: '/alpha/$alphaId',
@@ -231,6 +237,7 @@ const routeTree = root.addChildren([
   tasks.addChildren([tasksIndex, taskResults]),
   pool.addChildren([poolIndex, poolTab]),
   portfolio,
+  progress,
   alpha,
   ai.addChildren([aiIndex, aiTab, aiThread]),
   pyramids,

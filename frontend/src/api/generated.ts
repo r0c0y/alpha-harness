@@ -1689,6 +1689,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Progress
+         * @description Alphas simulated, passed and submitted per day, with totals, lab and scope breakdowns
+         *     and a year of activity. Read from the vault and the engine's records only.
+         */
+        get: operations["progress_api_progress_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/quarter": {
         parameters: {
             query?: never;
@@ -3319,6 +3340,22 @@ export interface components {
             /** Reshapes */
             reshapes?: components["schemas"]["OwnRecipe"][];
         };
+        /** BusiestDay */
+        BusiestDay: {
+            /** Day */
+            day: string;
+            /** Simulated */
+            simulated: number;
+        };
+        /** CalendarDay */
+        CalendarDay: {
+            /** Day */
+            day: string;
+            /** Passed */
+            passed: number;
+            /** Simulated */
+            simulated: number;
+        };
         /** CancelResult */
         CancelResult: {
             /** Acknowledged */
@@ -4242,6 +4279,23 @@ export interface components {
             /** Totaltokens */
             totalTokens: number;
         };
+        /** LabProgress */
+        LabProgress: {
+            /** Bestsharpe */
+            bestSharpe: number | null;
+            /** Lab */
+            lab: string;
+            /** Passed */
+            passed: number;
+            /** Pending */
+            pending: number;
+            /** Simulated */
+            simulated: number;
+            /** Submitted */
+            submitted: number;
+            /** Yieldrate */
+            yieldRate: number | null;
+        };
         /** LabTask */
         LabTask: {
             /** Alphaid */
@@ -5138,6 +5192,76 @@ export interface components {
             /** Truncation */
             truncation?: number | null;
         };
+        /** Progress */
+        Progress: {
+            /** Activedays */
+            activeDays: number;
+            allTime: components["schemas"]["ProgressTally"];
+            busiestDay: components["schemas"]["BusiestDay"] | null;
+            /** Calendar */
+            calendar: components["schemas"]["CalendarDay"][];
+            /** Daily */
+            daily: components["schemas"]["ProgressDay"][];
+            /** Days */
+            days: number;
+            /** Firstday */
+            firstDay: string | null;
+            /** Labs */
+            labs: components["schemas"]["LabProgress"][];
+            last7: components["schemas"]["ProgressTally"];
+            prev7: components["schemas"]["ProgressTally"];
+            /** Scopes */
+            scopes: components["schemas"]["ScopeProgress"][];
+            /** Start */
+            start: string;
+            /** Streak */
+            streak: number;
+            /** Today */
+            today: string;
+            window: components["schemas"]["ProgressTally"];
+        };
+        /** ProgressDay */
+        ProgressDay: {
+            /** Bestsharpe */
+            bestSharpe: number | null;
+            /** Day */
+            day: string;
+            /** Passed */
+            passed: number;
+            /** Passedtodate */
+            passedToDate: number;
+            /** Pending */
+            pending: number;
+            /** Refused */
+            refused: number;
+            /** Simscompleted */
+            simsCompleted: number;
+            /** Simsfailed */
+            simsFailed: number;
+            /** Simulated */
+            simulated: number;
+            /** Submitted */
+            submitted: number;
+            /** Submittedtodate */
+            submittedToDate: number;
+            /** Yieldrate */
+            yieldRate: number | null;
+        };
+        /** ProgressTally */
+        ProgressTally: {
+            /** Bestsharpe */
+            bestSharpe: number | null;
+            /** Passed */
+            passed: number;
+            /** Pending */
+            pending: number;
+            /** Simulated */
+            simulated: number;
+            /** Submitted */
+            submitted: number;
+            /** Yieldrate */
+            yieldRate: number | null;
+        };
         /** PromptInfo */
         PromptInfo: {
             /** Body */
@@ -5600,6 +5724,27 @@ export interface components {
              * @description Omit to start a new conversation
              */
             thread_id?: number | null;
+        };
+        /** ScopeProgress */
+        ScopeProgress: {
+            /** Bestsharpe */
+            bestSharpe: number | null;
+            /** Delay */
+            delay: number | null;
+            /** Passed */
+            passed: number;
+            /** Pending */
+            pending: number;
+            /** Region */
+            region: string | null;
+            /** Simulated */
+            simulated: number;
+            /** Submitted */
+            submitted: number;
+            /** Universe */
+            universe: string | null;
+            /** Yieldrate */
+            yieldRate: number | null;
         };
         /** ScriptSimulations */
         ScriptSimulations: {
@@ -9483,6 +9628,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TagGroups"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    progress_api_progress_get: {
+        parameters: {
+            query?: {
+                /** @description BRAIN days to show, ending today; 0 for all of them. */
+                days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Progress"];
                 };
             };
             /** @description Validation Error */

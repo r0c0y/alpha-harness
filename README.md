@@ -13,6 +13,7 @@ This is our open-source edition of [residual-lab/alpha-harness](https://github.c
 - Scripts can queue simulations into the same engine: `POST /api/simulations`, `GET /api/simulations/records`.
 - The shortlist is ranked by book gain: CAL gain, merged gain and highest correlation with your submitted alphas.
 - The alpha import completes on large accounts.
+- A Progress page (`/progress`, `GET /api/progress`): Alphas simulated, passed and submitted per day, a year of activity, yield by lab and by market. Read from the vault only, so it costs no allowance.
 
 Run it (Node 26, Python via [uv](https://docs.astral.sh/uv/)):
 

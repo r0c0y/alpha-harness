@@ -8,6 +8,7 @@ import {
   ListChecksIcon,
   RefreshCwIcon,
   SparklesIcon,
+  TrendingUpIcon,
   TriangleIcon,
   TrophyIcon,
   WrenchIcon,
@@ -88,6 +89,12 @@ export const NAV = [
     label: 'Alphas',
     icon: LayersIcon,
     tabs: POOL_TABS,
+  },
+  {
+    to: '/progress',
+    group: 'Results',
+    label: 'Progress',
+    icon: TrendingUpIcon,
   },
   {
     to: '/portfolio',
